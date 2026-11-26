@@ -1,0 +1,16 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Terraform: state holds account details in plain text; tfvars holds your email
+.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars
