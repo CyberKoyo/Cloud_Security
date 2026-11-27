@@ -6,6 +6,9 @@ dist/
 wheels/
 *.egg-info
 
+# Build documentation
+docs/
+
 # Virtual environments
 .venv
 
@@ -14,3 +17,4 @@ wheels/
 *.tfstate
 *.tfstate.*
 terraform.tfvars
+tfplan

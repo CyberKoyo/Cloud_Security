@@ -1,11 +1,15 @@
+import json
 import os
 import sys
+import types
 from unittest.mock import MagicMock
 
 import pytest
 from botocore.exceptions import ClientError
 
 os.environ.setdefault("AWS_DEFAULT_REGION", "us-east-1")
+# Fake credentials so importing handler (which builds boto3 clients) never reads your real AWS config.
+os.environ.update(AWS_ACCESS_KEY_ID="testing", AWS_SECRET_ACCESS_KEY="testing", AWS_SESSION_TOKEN="testing")
 os.environ["TOPIC_ARN"] = "arn:aws:sns:us-east-1:111122223333:test"
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "lambda"))
 import handler  # noqa: E402
@@ -13,8 +17,9 @@ import handler  # noqa: E402
 
 @pytest.fixture(autouse=True)
 def fake_clients(monkeypatch):
-    for name in ("s3", "ec2", "sns", "cloudtrail"):
+    for name in ("s3", "ec2", "sns", "cloudtrail", "ssm"):
         monkeypatch.setattr(handler, name, MagicMock())
+    monkeypatch.setattr(handler, "_keys_loaded", False)
 
 
 def ct_event(source, name, params, **detail):
@@ -115,3 +120,65 @@ def test_unknown_event_ignored_quietly():
     out = handler.handler({"source": "aws.foo", "detail": {}}, None)
     assert out["action"] == "ignored" and out["latency_s"] is None
     handler.sns.publish.assert_not_called()
+
+
+def gd_event(*ips):
+    return {
+        "source": "aws.guardduty", "detail-type": "GuardDuty Finding", "time": "2026-11-24T18:00:00Z",
+        "detail": {"type": "UnauthorizedAccess:EC2/SSHBruteForce", "severity": 5, "title": "SSH brute force",
+                   "service": {"action": {"networkConnectionAction": {"remoteIpDetails": [
+                       {"ipAddressV4": ip} for ip in ips]}}}},
+    }
+
+
+@pytest.fixture
+def fake_ioc(monkeypatch, tmp_path):
+    """Stand-in for the IOC-Inquest layer: run_cli writes a verdict file like the real one."""
+    monkeypatch.setattr(handler.tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setenv("IOC_KEYS_PARAM", "/auto-remediation/ioc-inquest-keys")
+    handler.ssm.get_parameter.return_value = {"Parameter": {"Value": '{"FAKE_IOC_KEY": "k"}'}}
+    monkeypatch.delenv("FAKE_IOC_KEY", raising=False)  # restores the env after handler sets it
+    verdicts = {}
+
+    async def run_cli(argv):
+        ip, _, out = argv
+        if isinstance(verdicts.get(ip), Exception):
+            raise verdicts[ip]
+        with open(out, "w") as f:
+            json.dump({"report": {"verdict": {"level": verdicts.get(ip, "CLEAN"), "score": 1}}}, f)
+        return 0
+
+    cli = types.ModuleType("ioc_inquest.cli")
+    cli.run_cli = run_cli
+    monkeypatch.setitem(sys.modules, "ioc_inquest", types.ModuleType("ioc_inquest"))
+    monkeypatch.setitem(sys.modules, "ioc_inquest.cli", cli)
+    return verdicts
+
+
+def test_guardduty_without_layer_still_alerts(monkeypatch):
+    monkeypatch.setitem(sys.modules, "ioc_inquest.cli", None)  # makes the import raise ImportError
+    out = handler.handler(gd_event("1.1.1.1"), None)
+    assert out["threat_intel"] == {"1.1.1.1": None} and out["worst_verdict"] is None
+    handler.sns.publish.assert_called_once()
+
+
+def test_guardduty_worst_verdict_and_keys_loaded_once(fake_ioc):
+    fake_ioc.update({"1.1.1.1": "SUSPICIOUS", "8.8.8.8": "MALICIOUS"})
+    out = handler.handler(gd_event("1.1.1.1", "8.8.8.8", "9.9.9.9", "10.0.0.5"), None)
+    assert out["worst_verdict"] == "MALICIOUS"
+    assert set(out["threat_intel"]) == {"1.1.1.1", "8.8.8.8", "9.9.9.9"}  # private 10.0.0.5 skipped
+    handler.ssm.get_parameter.assert_called_once()
+
+
+def test_guardduty_enrichment_error_recorded_and_alert_sent(fake_ioc):
+    fake_ioc["1.1.1.1"] = RuntimeError("VirusTotal timed out")
+    out = handler.handler(gd_event("1.1.1.1", "8.8.8.8"), None)
+    assert "VirusTotal timed out" in out["threat_intel"]["1.1.1.1"]["error"]
+    assert out["worst_verdict"] == "CLEAN"
+    handler.sns.publish.assert_called_once()
+
+
+def test_guardduty_enriches_at_most_max_ips(fake_ioc):
+    ips = [f"1.1.1.{i}" for i in range(1, 9)]
+    out = handler.handler(gd_event(*ips), None)
+    assert len(out["threat_intel"]) == handler.MAX_ENRICH

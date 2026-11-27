@@ -71,6 +71,26 @@ data "aws_iam_policy_document" "lambda" {
     actions   = ["sns:Publish"]
     resources = [aws_sns_topic.alerts.arn]
   }
+
+  statement {
+    sid       = "ReadIocKeys" # _load_keys: ssm.get_parameter (default aws/ssm key needs no kms:Decrypt)
+    actions   = ["ssm:GetParameter"]
+    resources = ["arn:aws:ssm:${var.region}:${local.account_id}:parameter${local.ioc_keys_param}"]
+  }
+}
+
+# --- IOC-Inquest layer (Phase 7). Keys live in SSM, created from the CLI, never in Terraform. ---
+
+locals {
+  ioc_keys_param = "/${var.project}/ioc-inquest-keys"
+}
+
+resource "aws_lambda_layer_version" "ioc" {
+  count               = var.ioc_layer_zip == "" ? 0 : 1
+  layer_name          = "${var.project}-ioc-inquest"
+  filename            = var.ioc_layer_zip
+  source_code_hash    = filebase64sha256(var.ioc_layer_zip)
+  compatible_runtimes = ["python3.12"]
 }
 
 resource "aws_iam_role_policy" "lambda" {
@@ -96,11 +116,14 @@ resource "aws_lambda_function" "remediate" {
   memory_size      = 256
   filename         = data.archive_file.lambda.output_path
   source_code_hash = data.archive_file.lambda.output_base64sha256 # redeploy when handler.py changes
+  layers           = aws_lambda_layer_version.ioc[*].arn
 
   environment {
     variables = {
-      TOPIC_ARN   = aws_sns_topic.alerts.arn
-      ADMIN_PORTS = var.admin_ports
+      TOPIC_ARN      = aws_sns_topic.alerts.arn
+      ADMIN_PORTS    = var.admin_ports
+      XDG_CACHE_HOME = "/tmp" # IOC-Inquest's SQLite cache and rate budget; /tmp is Lambda's only writable dir
+      IOC_KEYS_PARAM = local.ioc_keys_param
     }
   }
 

@@ -8,8 +8,13 @@ Triggered by EventBridge rules (see terraform/main.tf):
 Every decision is printed as one JSON line, which Wazuh pulls from CloudWatch Logs.
 Tag a bucket or security group `auto-remediate=off` to exempt it.
 """
+import asyncio
+import contextlib
+import io
+import ipaddress
 import json
 import os
+import tempfile
 from datetime import datetime, timezone
 
 import boto3
@@ -17,11 +22,15 @@ from botocore.exceptions import ClientError
 
 ADMIN_PORTS = {int(p) for p in os.environ.get("ADMIN_PORTS", "22,3389").split(",")}
 WORLD = {"0.0.0.0/0", "::/0"}
+MAX_ENRICH = 5
+VERDICT_RANK = ["CLEAN", "UNKNOWN", "SUSPICIOUS", "MALICIOUS"]
 
 s3 = boto3.client("s3")
 ec2 = boto3.client("ec2")
 sns = boto3.client("sns")
 cloudtrail = boto3.client("cloudtrail")
+ssm = boto3.client("ssm")
+_keys_loaded = False
 
 
 def _walk(obj, key):
@@ -103,14 +112,56 @@ def remediate_trail(detail):
     return {"action": "remediated", "reason": "restarted stopped CloudTrail logging", "resource": trail}
 
 
+def _is_public(ip):
+    try:
+        return ipaddress.ip_address(ip).is_global  # private/documentation ranges have no threat intel
+    except ValueError:
+        return False
+
+
+def _load_keys():
+    """Put the IOC-Inquest API keys from SSM into the environment, once per container."""
+    global _keys_loaded
+    if not _keys_loaded:
+        param = ssm.get_parameter(Name=os.environ["IOC_KEYS_PARAM"], WithDecryption=True)
+        os.environ.update(json.loads(param["Parameter"]["Value"]))
+        _keys_loaded = True
+
+
+def enrich(ip):
+    """IOC-Inquest verdict for one IP, or None when the layer isn't attached."""
+    try:
+        from ioc_inquest.cli import run_cli
+    except ImportError:
+        return None
+    _load_keys()
+    out = os.path.join(tempfile.gettempdir(), f"ioc-{ip}.json")
+    # IOC-Inquest prints a full terminal report; keep the log at one JSON line per event for Wazuh.
+    with contextlib.redirect_stdout(io.StringIO()):
+        asyncio.run(run_cli([ip, "-o", out]))
+    with open(out) as f:
+        verdict = json.load(f)["report"]["verdict"]
+    return {"level": verdict["level"], "score": verdict["score"]}
+
+
 def on_guardduty(detail):
+    remote_ips = sorted(set(_walk(detail.get("service", {}), "ipAddressV4")))
+    intel = {}
+    for ip in [i for i in remote_ips if _is_public(i)][:MAX_ENRICH]:
+        try:
+            intel[ip] = enrich(ip)
+        except Exception as e:  # the alert must go out even if enrichment fails
+            intel[ip] = {"error": f"{type(e).__name__}: {e}"}
+    levels = [v["level"] for v in intel.values() if v and "level" in v]
     return {
         "action": "alert-only",
         "reason": detail.get("title", "GuardDuty finding"),
         "finding_type": detail.get("type"),
         "severity": detail.get("severity"),
         "resource": detail.get("resource", {}).get("resourceType"),
-        "remote_ips": sorted(set(_walk(detail.get("service", {}), "ipAddressV4"))),
+        "remote_ips": remote_ips,
+        "threat_intel": intel,
+        "worst_verdict": max(levels, key=VERDICT_RANK.index, default=None),
     }
 
 

@@ -1,7 +1,10 @@
 variable "region" {
-  description = "Region to deploy into. Root sign-in events only arrive in us-east-1."
+  # The org SCP (AdvancedModeRegionRestrictionSecurityControlPolicy) only allows global services in
+  # us-east-1, so workloads go to us-east-2. Cost: root console sign-ins land in us-east-1 and won't
+  # reach the root-login rule here.
+  description = "Region to deploy into."
   type        = string
-  default     = "us-east-1"
+  default     = "us-east-2"
 }
 
 variable "project" {
