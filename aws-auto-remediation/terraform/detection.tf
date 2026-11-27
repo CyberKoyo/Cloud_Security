@@ -11,14 +11,16 @@ resource "aws_securityhub_account" "main" {
   enable_default_standards = false # standards are chosen explicitly below
 }
 
+# Standards need a running Config recorder at enable time, or they stay INCOMPLETE
+# (NO_AVAILABLE_CONFIGURATION_RECORDER) until disabled and re-enabled.
 resource "aws_securityhub_standards_subscription" "fsbp" {
   standards_arn = "arn:aws:securityhub:${var.region}::standards/aws-foundational-security-best-practices/v/1.0.0"
-  depends_on    = [aws_securityhub_account.main]
+  depends_on    = [aws_securityhub_account.main, aws_config_configuration_recorder_status.main]
 }
 
 resource "aws_securityhub_standards_subscription" "cis" {
   standards_arn = "arn:aws:securityhub:${var.region}::standards/cis-aws-foundations-benchmark/v/3.0.0"
-  depends_on    = [aws_securityhub_account.main]
+  depends_on    = [aws_securityhub_account.main, aws_config_configuration_recorder_status.main]
 }
 
 # --- AWS Config (Security Hub's checks depend on it) ---
