@@ -32,3 +32,81 @@ resource "aws_iam_account_password_policy" "cis" {
 
 # Not fixable here: IAM.6 (hardware MFA for root). CloudTrail.2 (KMS on the trail) is optional,
 # about $1/month. Record both in the README's "Accepted findings" table if you skip them.
+
+# --- Extra fixes from the baseline's failed FSBP controls ---
+
+data "aws_region" "current" {}
+
+locals {
+  ssm_setting = "arn:aws:ssm:${data.aws_region.current.name}:${local.account_id}:servicesetting/ssm"
+}
+
+resource "aws_ssm_service_setting" "doc_public_sharing" { # SSM.7
+  setting_id    = "${local.ssm_setting}/documents/console/public-sharing-permission"
+  setting_value = "Disable"
+}
+
+resource "aws_ssm_service_setting" "automation_logs" { # SSM.6
+  setting_id    = "${local.ssm_setting}/automation/customer-script-log-destination"
+  setting_value = "CloudWatch"
+}
+
+resource "aws_ebs_snapshot_block_public_access" "on" { # EC2.182
+  state = "block-all-sharing"
+}
+
+# EC2.172: nothing in this lab runs in a VPC, so blocking internet gateway traffic costs nothing.
+resource "aws_vpc_block_public_access_options" "on" {
+  internet_gateway_block_mode = "block-bidirectional"
+}
+
+resource "aws_flow_log" "default_vpc" { # EC2.6: delivery is allowed in the logs bucket policy
+  vpc_id               = data.aws_vpc.default.id
+  traffic_type         = "ALL"
+  log_destination_type = "s3"
+  log_destination      = aws_s3_bucket.logs.arn
+}
+
+# GuardDuty.7/11/12/13: billed per monitored vCPU; with no EC2, ECS or EKS it costs nothing.
+resource "aws_guardduty_detector_feature" "runtime" {
+  detector_id = aws_guardduty_detector.main.id
+  name        = "RUNTIME_MONITORING"
+  status      = "ENABLED"
+
+  additional_configuration {
+    name   = "EKS_ADDON_MANAGEMENT"
+    status = "ENABLED"
+  }
+  additional_configuration {
+    name   = "ECS_FARGATE_AGENT_MANAGEMENT"
+    status = "ENABLED"
+  }
+  additional_configuration {
+    name   = "EC2_AGENT_MANAGEMENT"
+    status = "ENABLED"
+  }
+}
+
+resource "aws_inspector2_enabler" "all" { # Inspector.1-4: free trial, then cents for one Lambda
+  account_ids    = [local.account_id]
+  resource_types = ["EC2", "ECR", "LAMBDA", "LAMBDA_CODE"]
+}
+
+# Account.1. Declared here, not in variables.tf, so they're only required once hardening is on.
+variable "security_contact_name" {
+  description = "Security contact name for Account.1. Set in terraform.tfvars."
+  type        = string
+}
+
+variable "security_contact_phone" {
+  description = "Security contact phone (E.164, e.g. +15555550100) for Account.1. Set in terraform.tfvars."
+  type        = string
+}
+
+resource "aws_account_alternate_contact" "security" {
+  alternate_contact_type = "SECURITY"
+  name                   = var.security_contact_name
+  title                  = "Security"
+  email_address          = var.alert_email
+  phone_number           = var.security_contact_phone
+}

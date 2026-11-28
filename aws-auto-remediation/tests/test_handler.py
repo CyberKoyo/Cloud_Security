@@ -122,6 +122,18 @@ def test_unknown_event_ignored_quietly():
     handler.sns.publish.assert_not_called()
 
 
+@pytest.mark.parametrize("source,name", [
+    ("aws.s3", "DeleteAccountPublicAccessBlock"),
+    ("aws.ec2", "ModifyVpcBlockPublicAccessOptions"),
+])
+def test_guardrail_change_alerts_without_fixing(source, name):
+    out = handler.handler(ct_event(source, name, {"x": 1}), None)
+    assert out["action"] == "alert-only" and name in out["reason"]
+    handler.s3.put_public_access_block.assert_not_called()  # must not fall through to remediate_s3/_sg
+    handler.ec2.revoke_security_group_ingress.assert_not_called()
+    handler.sns.publish.assert_called_once()
+
+
 def gd_event(*ips):
     return {
         "source": "aws.guardduty", "detail-type": "GuardDuty Finding", "time": "2026-11-24T18:00:00Z",

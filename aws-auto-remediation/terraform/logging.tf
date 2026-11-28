@@ -72,6 +72,47 @@ data "aws_iam_policy_document" "logs_bucket" {
     }
   }
 
+  # AWS Config (service-linked role) and VPC flow logs deliver as their service principals.
+  statement {
+    sid       = "ServiceAclCheck"
+    actions   = ["s3:GetBucketAcl", "s3:ListBucket"]
+    resources = [aws_s3_bucket.logs.arn]
+
+    principals {
+      type        = "Service"
+      identifiers = ["config.amazonaws.com", "delivery.logs.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.account_id]
+    }
+  }
+
+  statement {
+    sid     = "ServiceWrite"
+    actions = ["s3:PutObject"]
+    resources = [
+      "${aws_s3_bucket.logs.arn}/AWSLogs/${local.account_id}/Config/*",
+      "${aws_s3_bucket.logs.arn}/AWSLogs/${local.account_id}/vpcflowlogs/*",
+    ]
+
+    principals {
+      type        = "Service"
+      identifiers = ["config.amazonaws.com", "delivery.logs.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "s3:x-amz-acl"
+      values   = ["bucket-owner-full-control"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.account_id]
+    }
+  }
+
   statement {
     sid       = "DenyInsecureTransport"
     effect    = "Deny"
@@ -105,6 +146,48 @@ resource "aws_cloudtrail" "main" {
   include_global_service_events = true
   enable_log_file_validation    = true
 
+  # CloudTrail.5: a second copy in CloudWatch Logs (cents/month for management events).
+  cloud_watch_logs_group_arn = "${aws_cloudwatch_log_group.trail.arn}:*"
+  cloud_watch_logs_role_arn  = aws_iam_role.trail_logs.arn
+
   # CloudTrail checks bucket permissions at creation time.
-  depends_on = [aws_s3_bucket_policy.logs]
+  depends_on = [aws_s3_bucket_policy.logs, aws_iam_role_policy.trail_logs]
+}
+
+resource "aws_cloudwatch_log_group" "trail" {
+  name              = "/aws/cloudtrail/${var.project}"
+  retention_in_days = 14
+}
+
+data "aws_iam_policy_document" "trail_assume" {
+  statement {
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["cloudtrail.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceArn"
+      values   = [local.trail_arn]
+    }
+  }
+}
+
+resource "aws_iam_role" "trail_logs" {
+  name               = "${var.project}-trail-logs"
+  assume_role_policy = data.aws_iam_policy_document.trail_assume.json
+}
+
+resource "aws_iam_role_policy" "trail_logs" {
+  name = "${var.project}-trail-logs"
+  role = aws_iam_role.trail_logs.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+      Resource = "${aws_cloudwatch_log_group.trail.arn}:*"
+    }]
+  })
 }

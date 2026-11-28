@@ -26,8 +26,18 @@ data "aws_iam_policy_document" "wazuh" {
   }
 }
 
-resource "aws_iam_user_policy" "wazuh" {
+# IAM.2: permissions go on a group, never directly on the user.
+resource "aws_iam_group" "wazuh" {
+  name = "${var.project}-wazuh-readers"
+}
+
+resource "aws_iam_group_policy" "wazuh" {
   name   = "${var.project}-wazuh-read"
-  user   = aws_iam_user.wazuh.name
+  group  = aws_iam_group.wazuh.name
   policy = data.aws_iam_policy_document.wazuh.json
+}
+
+resource "aws_iam_user_group_membership" "wazuh" {
+  user   = aws_iam_user.wazuh.name
+  groups = [aws_iam_group.wazuh.name]
 }

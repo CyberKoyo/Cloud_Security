@@ -152,6 +152,15 @@ locals {
         eventName   = ["AuthorizeSecurityGroupIngress", "ModifySecurityGroupRules"]
       }
     })
+    # Account-wide guardrails from hardening.tf. Names confirmed in CloudTrail from the Phase 6 apply.
+    "guard-changed" = jsonencode({
+      source        = ["aws.s3", "aws.ec2"]
+      "detail-type" = ["AWS API Call via CloudTrail"]
+      detail = {
+        eventName = ["PutAccountPublicAccessBlock", "DeleteAccountPublicAccessBlock",
+        "ModifyVpcBlockPublicAccessOptions", "DisableSnapshotBlockPublicAccess"]
+      }
+    })
     "trail-stopped" = jsonencode({
       source        = ["aws.cloudtrail"]
       "detail-type" = ["AWS API Call via CloudTrail"]

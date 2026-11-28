@@ -5,6 +5,7 @@ Triggered by EventBridge rules (see terraform/main.tf):
   - Security group opened to world on admin ports  -> revoke those rules
   - CloudTrail logging stopped                     -> restart it
   - Root console sign-in, GuardDuty finding        -> alert only
+  - Account-wide guardrail changed (S3/VPC/EBS)    -> alert only
 Every decision is printed as one JSON line, which Wazuh pulls from CloudWatch Logs.
 Tag a bucket or security group `auto-remediate=off` to exempt it.
 """
@@ -24,6 +25,9 @@ ADMIN_PORTS = {int(p) for p in os.environ.get("ADMIN_PORTS", "22,3389").split(",
 WORLD = {"0.0.0.0/0", "::/0"}
 MAX_ENRICH = 5
 VERDICT_RANK = ["CLEAN", "UNKNOWN", "SUSPICIOUS", "MALICIOUS"]
+# Alert only, never auto-fix: Terraform owns these settings, and a fix would fight intended changes.
+GUARD_EVENTS = {"PutAccountPublicAccessBlock", "DeleteAccountPublicAccessBlock",
+                "ModifyVpcBlockPublicAccessOptions", "DisableSnapshotBlockPublicAccess"}
 
 s3 = boto3.client("s3")
 ec2 = boto3.client("ec2")
@@ -183,6 +187,9 @@ def handler(event, context):
     elif name == "ConsoleLogin":
         result = {"action": "alert-only", "reason": "root user console sign-in",
                   "resource": detail.get("sourceIPAddress")}
+    elif name in GUARD_EVENTS:  # before the s3/ec2 branches, which would try to "fix" these
+        result = {"action": "alert-only", "reason": f"account guardrail changed: {name}",
+                  "resource": detail.get("requestParameters")}
     elif source == "aws.s3":
         result = remediate_s3(detail)
     elif source == "aws.ec2":

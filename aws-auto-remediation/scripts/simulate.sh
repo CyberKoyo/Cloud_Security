@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fire each risky API call the remediation Lambda handles and time how long the fix takes.
-# Usage: scripts/simulate.sh {s3|sg|trail|iam|cleanup}   (lab account only)
+# Usage: scripts/simulate.sh {s3|policy|sg|trail|iam|cleanup}   (lab account only)
 set -euo pipefail
 
 REGION="${AWS_REGION:-${AWS_DEFAULT_REGION:-us-east-2}}"  # terraform default region
@@ -49,7 +49,7 @@ trail_logging() {
   [[ $(aws cloudtrail get-trail-status --name "$TRAIL" --query IsLogging --output text) == True ]]
 }
 
-attack_s3() {
+ensure_bucket() {
   if ! aws s3api head-bucket --bucket "$BUCKET" >/dev/null 2>&1; then
     if [[ $REGION == us-east-1 ]]; then
       aws s3api create-bucket --bucket "$BUCKET" >/dev/null
@@ -58,10 +58,39 @@ attack_s3() {
         --create-bucket-configuration LocationConstraint="$REGION" >/dev/null
     fi
   fi
+}
+
+attack_s3() {
+  ensure_bucket
   aws s3api delete-public-access-block --bucket "$BUCKET"
   SECONDS=0
   echo "attack s3: deleted public access block on $BUCKET"
   wait_for s3 s3_block_restored
+}
+
+# Phase 6 check: with the bucket's own block gone and the Lambda told to skip the bucket,
+# only the account-level block is left to refuse a public policy. No race with the Lambda.
+attack_policy() {
+  ensure_bucket
+  aws s3api put-bucket-tagging --bucket "$BUCKET" --tagging 'TagSet=[{Key=auto-remediate,Value=off}]'
+  aws s3api delete-public-access-block --bucket "$BUCKET"
+  echo "attack policy: bucket block off on $BUCKET (exempt from the Lambda), trying a public policy"
+  local policy='{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::'"$BUCKET"'/*"}]}'
+  local ok=0 err
+  if err=$(aws s3api put-bucket-policy --bucket "$BUCKET" --policy "$policy" 2>&1); then
+    echo "FAIL policy: public policy ACCEPTED, bucket was public; removing it" >&2
+    aws s3api delete-bucket-policy --bucket "$BUCKET"
+  elif [[ $err == *BlockPublicPolicy* ]]; then
+    echo "OK   policy: rejected: ${err##*because }"
+    ok=1
+  else
+    echo "FAIL policy: rejected for another reason, so the account block wasn't tested: $err" >&2
+  fi
+  # Put the bucket back the way attack_s3 expects it: blocked and not exempt.
+  aws s3api put-public-access-block --bucket "$BUCKET" --public-access-block-configuration \
+    BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+  aws s3api delete-bucket-tagging --bucket "$BUCKET"
+  (( ok ))
 }
 
 attack_sg() {
@@ -109,9 +138,10 @@ cleanup() {
 
 case "${1:-}" in
   s3)      attack_s3 ;;
+  policy)  attack_policy ;;
   sg)      attack_sg ;;
   trail)   attack_trail ;;
   iam)     attack_iam ;;
   cleanup) cleanup ;;
-  *) echo "usage: $0 {s3|sg|trail|iam|cleanup}" >&2; exit 2 ;;
+  *) echo "usage: $0 {s3|policy|sg|trail|iam|cleanup}" >&2; exit 2 ;;
 esac

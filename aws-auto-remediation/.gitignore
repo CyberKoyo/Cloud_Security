@@ -18,3 +18,4 @@ docs/
 *.tfstate.*
 terraform.tfvars
 tfplan
+*.tfplan
