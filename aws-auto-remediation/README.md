@@ -44,8 +44,9 @@ Also verified:
 
 | Standard | Baseline | After hardening |
 |---|---|---|
-| AWS Foundational Security Best Practices | 91% (314 passed, 31 failed) | _TBD_ |
-| CIS AWS Foundations Benchmark v3.0.0 | 58% (21 passed, 15 failed) | _TBD_ |
+| AWS Foundational Security Best Practices | 91% (314 passed, 31 failed) | 97% (334 passed, 12 failed) |
+| CIS AWS Foundations Benchmark v3.0.0 | 58% (21 passed, 15 failed) | 78% (28 passed, 8 failed) |
+| Overall (each control counted once across both standards) | 89% (321 passed, 38 failed) | 95% (342 passed, 18 failed) |
 
 ### Hardening checks (Phase 6)
 
