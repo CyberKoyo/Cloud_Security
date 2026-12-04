@@ -145,7 +145,8 @@ def enrich(ip):
         asyncio.run(run_cli([ip, "-o", out]))
     with open(out) as f:
         verdict = json.load(f)["report"]["verdict"]
-    return {"level": verdict["level"], "score": verdict["score"]}
+    return {"level": verdict["level"], "score": verdict["score"],
+            "signals": [sig["detail"] for sig in verdict.get("signals", [])]}
 
 
 def on_guardduty(detail):

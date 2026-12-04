@@ -157,7 +157,8 @@ def fake_ioc(monkeypatch, tmp_path):
         if isinstance(verdicts.get(ip), Exception):
             raise verdicts[ip]
         with open(out, "w") as f:
-            json.dump({"report": {"verdict": {"level": verdicts.get(ip, "CLEAN"), "score": 1}}}, f)
+            json.dump({"report": {"verdict": {"level": verdicts.get(ip, "CLEAN"), "score": 1, "signals": [
+                {"name": "abuseipdb", "points": 50, "detail": f"{ip} is widely reported"}]}}}, f)
         return 0
 
     cli = types.ModuleType("ioc_inquest.cli")
@@ -194,3 +195,8 @@ def test_guardduty_enriches_at_most_max_ips(fake_ioc):
     ips = [f"1.1.1.{i}" for i in range(1, 9)]
     out = handler.handler(gd_event(*ips), None)
     assert len(out["threat_intel"]) == handler.MAX_ENRICH
+
+
+def test_guardduty_alert_says_why_each_ip_got_its_verdict(fake_ioc):
+    out = handler.handler(gd_event("1.1.1.1"), None)
+    assert out["threat_intel"]["1.1.1.1"]["signals"] == ["1.1.1.1 is widely reported"]
