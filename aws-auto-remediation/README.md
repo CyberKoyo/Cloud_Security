@@ -54,6 +54,31 @@ Also verified:
 - **A first attempt that proved nothing.** The policy call was first added inside the `s3` attack, which leaves the Lambda active. CloudTrail showed the Lambda restoring the bucket block at 07:02:05 and the policy being refused at 07:02:10, so the bucket's own block could have been what refused it. The exempt-bucket version takes the Lambda out of the race.
 - **Guardrail alerts.** All four events in the `guard-changed` rule raised `alert-only`. Event to alert: `ModifyVpcBlockPublicAccessOptions` 1.8s, `DisableSnapshotBlockPublicAccess` 2.8s, `DeleteAccountPublicAccessBlock` 6.5s, `PutAccountPublicAccessBlock` 6.9s. The VPC block was re-saved unchanged. The S3 account block and snapshot block were turned off and restored within seconds, with no snapshots in the account and both buckets keeping their own blocks, so nothing was exposed. `terraform plan` showed no drift afterwards.
 
+### Threat intel (Phase 7)
+
+Each public remote IP in a GuardDuty finding (up to 5) is looked up with IOC-Inquest, run from a Lambda layer with its API keys in an SSM SecureString. The alert carries the verdict, the reasons for it (`signals`), the lookup time (`lookup_s`) and any source that failed (`source_errors`).
+
+Tested by invoking the Lambda with a finding for `69.42.221.126` (AbuseIPDB: 100% confidence, 475 reports):
+
+```json
+"69.42.221.126": {"level": "MALICIOUS", "score": 60,
+  "signals": ["this IP has 100% AbuseIPDB confidence across 475 reports",
+              "OTX pulses reference this indicator (50 recorded instances)"]}
+```
+
+| Run | Total | IOC-Inquest lookup |
+|---|---|---|
+| Cold start, layer without `.pyc` | 12.5s | 6.2s |
+| Cold start, layer with `.pyc` | 8.0s | 5.0s |
+| Warm (IOC-Inquest cache in `/tmp`) | 0.29s | 0.18s |
+| crt.sh not answering | | 20.4s |
+
+What the first live tests found:
+- **Every IP came back UNKNOWN.** The first run scored this IP UNKNOWN (20). IOC-Inquest returned UNKNOWN whenever VirusTotal had no record, and it only asks VirusTotal about file hashes, so no IP could ever get a verdict. Fixed in IOC-Inquest: an IP lookup is now judged on IP sources, and the looked-up IP at 75% or more AbuseIPDB confidence is MALICIOUS on its own. The same fix reads AbuseIPDB's `totalReports`; the report count had always been 0.
+- **6 seconds of every cold start was bytecode compilation.** The layer shipped `.py` files only, and `/opt` is read-only, so each cold start recompiled all 679 modules. `scripts/build_layer.sh` now ships `.pyc` for Python 3.12.
+- **Censys was failing silently.** `source_errors` showed `Censys API Error 401` on every lookup. The key was replaced.
+- **Timeout raised from 60s to 120s.** Lookups run one after another, so a finding with 5 IPs at about 20s each would have hit 60s, and a timeout loses the alert.
+
 ## Accepted findings
 
 | Control | Why accepted | What compensates |
@@ -72,6 +97,8 @@ The CIS standard first came up `INCOMPLETE` (`NO_AVAILABLE_CONFIGURATION_RECORDE
 - **Best-effort event delivery** (see the missed `StopLogging` above).
 - **Bucket block weakened in place isn't caught.** The S3 rule watches `DeleteBucketPublicAccessBlock`, not `PutBucketPublicAccessBlock` with settings set to false, because the Lambda's own fix is that same call and would trigger itself. The account-level block still holds in that case.
 - **Noisy alerts on the logs bucket.** Any `PutBucketPolicy` fires the S3 rule, including Terraform's own updates and AWS adding flow-log delivery rights. The Lambda re-applies a block that was already on and emails "remediated".
+- **crt.sh slows lookups when it is down.** IOC-Inquest asks crt.sh for certificates even for an IP, retries it 3 times when it fails, and the result never affects the verdict. A failed crt.sh adds about 18s per IP; a 5-IP finding stays under the 120s timeout, at about 103s.
+- **Thinner IP intel than the tool can give.** GreyNoise runs keyless (its free API key needs a work email), and VirusTotal is not queried for IPs.
 - **VPC Block Public Access is bidirectional for the whole region.** Anything later run here with internet access, such as a cloud Wazuh server, needs an exclusion.
 
 ## Repo layout
