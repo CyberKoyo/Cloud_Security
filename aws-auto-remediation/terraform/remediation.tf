@@ -112,7 +112,7 @@ resource "aws_lambda_function" "remediate" {
   role             = aws_iam_role.lambda.arn
   runtime          = "python3.12"
   handler          = "handler.handler"
-  timeout          = 60
+  timeout          = 120 # cold start + up to MAX_ENRICH serial IOC-Inquest lookups; a timeout loses the alert
   memory_size      = 256
   filename         = data.archive_file.lambda.output_path
   source_code_hash = data.archive_file.lambda.output_base64sha256 # redeploy when handler.py changes

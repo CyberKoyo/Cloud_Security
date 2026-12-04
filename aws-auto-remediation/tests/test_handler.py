@@ -158,7 +158,9 @@ def fake_ioc(monkeypatch, tmp_path):
             raise verdicts[ip]
         with open(out, "w") as f:
             json.dump({"report": {"verdict": {"level": verdicts.get(ip, "CLEAN"), "score": 1, "signals": [
-                {"name": "abuseipdb", "points": 50, "detail": f"{ip} is widely reported"}]}}}, f)
+                {"name": "abuseipdb", "points": 50, "detail": f"{ip} is widely reported"}]},
+                "greynoise": {ip: {"seen": False, "error": "Network Error: timed out"}},
+                "shodan": {ip: {"ports": [], "error": None}}, "kev_error": None}}, f)
         return 0
 
     cli = types.ModuleType("ioc_inquest.cli")
@@ -200,3 +202,9 @@ def test_guardduty_enriches_at_most_max_ips(fake_ioc):
 def test_guardduty_alert_says_why_each_ip_got_its_verdict(fake_ioc):
     out = handler.handler(gd_event("1.1.1.1"), None)
     assert out["threat_intel"]["1.1.1.1"]["signals"] == ["1.1.1.1 is widely reported"]
+
+
+def test_guardduty_logs_lookup_time_and_which_sources_failed(fake_ioc):
+    intel = handler.handler(gd_event("1.1.1.1"), None)["threat_intel"]["1.1.1.1"]
+    assert intel["source_errors"] == ["greynoise.1.1.1.1: Network Error: timed out"]
+    assert intel["lookup_s"] >= 0

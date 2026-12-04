@@ -16,6 +16,7 @@ import ipaddress
 import json
 import os
 import tempfile
+import time
 from datetime import datetime, timezone
 
 import boto3
@@ -132,6 +133,20 @@ def _load_keys():
         _keys_loaded = True
 
 
+def _source_errors(obj, path=""):
+    """'path: message' for every source that failed in an IOC-Inquest report."""
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k == "error" or k.endswith("_error"):
+                if v:
+                    yield f"{path or k}: {v}"
+            else:
+                yield from _source_errors(v, f"{path}.{k}" if path else k)
+    elif isinstance(obj, list):
+        for item in obj:
+            yield from _source_errors(item, path)
+
+
 def enrich(ip):
     """IOC-Inquest verdict for one IP, or None when the layer isn't attached."""
     try:
@@ -141,12 +156,16 @@ def enrich(ip):
     _load_keys()
     out = os.path.join(tempfile.gettempdir(), f"ioc-{ip}.json")
     # IOC-Inquest prints a full terminal report; keep the log at one JSON line per event for Wazuh.
+    started = time.monotonic()
     with contextlib.redirect_stdout(io.StringIO()):
         asyncio.run(run_cli([ip, "-o", out]))
     with open(out) as f:
-        verdict = json.load(f)["report"]["verdict"]
+        report = json.load(f)["report"]
+    verdict = report["verdict"]
     return {"level": verdict["level"], "score": verdict["score"],
-            "signals": [sig["detail"] for sig in verdict.get("signals", [])]}
+            "signals": [sig["detail"] for sig in verdict.get("signals", [])],
+            "lookup_s": round(time.monotonic() - started, 2),
+            "source_errors": list(_source_errors(report))}
 
 
 def on_guardduty(detail):
