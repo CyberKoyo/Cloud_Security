@@ -1,0 +1,97 @@
+
+<!-- Local rules -->
+
+<!-- Modify it at your will. -->
+<!-- Copyright (C) 2015, Wazuh Inc. -->
+
+<!-- Example -->
+<group name="local,syslog,sshd,">
+
+  <!--
+  Dec 10 01:02:02 host sshd[1234]: Failed none for root from 1.1.1.1 port 1066 ssh2
+  -->
+  <rule id="100001" level="5">
+    <if_sid>5716</if_sid>
+    <srcip>1.1.1.1</srcip>
+    <description>sshd: authentication failed from IP 1.1.1.1.</description>
+    <group>authentication_failed,pci_dss_10.2.4,pci_dss_10.2.5,</group>
+  </rule>
+  
+</group>
+
+<group name="aws,cloud,custom,">
+
+  <rule id="100202" level="12">
+    <if_group>amazon</if_group>
+    <field name="aws.eventName">^StopLogging$|^DeleteTrail$|^UpdateTrail$</field>
+    <description>AWS: CloudTrail logging stopped or modified by $(aws.userIdentity.arn)</description>
+    <mitre><id>T1562.008</id></mitre>
+  </rule>
+  
+  <rule id="100200" level="10">
+      <if_group>amazon</if_group>
+      <field name="aws.eventName">^DeleteBucketPublicAccessBlock$|^PutBucketPolicy$|^PutBucketAcl$</field>
+      <description>AWS: S3 bucket $(aws.requestParameters.bucketName)  exposed by $(aws.userIdentity.arn)</description>
+      <mitre><id>T1530</id></mitre>
+    </rule>
+
+  <rule id="100201" level="10">
+    <if_group>amazon</if_group>
+    <field name="aws.eventName">^AuthorizeSecurityGroupIngress$</field>
+    <match>0.0.0.0/0|::/0</match>
+    <description>AWS: Security group $(aws.requestParameters.groupId) opened to the Internet</description>
+    <mitre><id>T1562.007</id></mitre>
+  </rule>
+
+  <rule id="100203" level="8">
+    <if_group>amazon</if_group>
+    <field name="aws.eventName">^CreateAccessKey$</field>
+    <description>AWS: New access key generated</description>
+    <mitre><id>T1098.001</id></mitre>
+  </rule>
+
+  <rule id="100204" level="12">
+    <if_group>amazon</if_group>
+    <field name="aws.eventName">^ConsoleLogin$</field>
+    <field name="aws.userIdentity.type">^Root$</field>
+    <description>AWS: Root console sign-in</description>
+    <mitre><id>T1078.004</id></mitre>
+  </rule>
+
+  <rule id="100205" level="5">
+    <if_group>amazon</if_group>
+    <field name="aws.eventName">^ConsoleLogin$</field>
+    <field name="aws.responseElements.ConsoleLogin">^Failure$</field>
+    <field name="aws.userIdentity.type" negate="yes">^Root$</field>
+    <description>AWS: Failed console sign-in</description>
+    <mitre><id>T1110</id></mitre>
+  </rule>
+
+  <rule id="100206" level="10" frequency="5" timeframe="300">
+    <if_matched_sid>100205</if_matched_sid>
+    <same_field>aws.sourceIPAddress</same_field>
+    <description>AWS: Console brute force from $(aws.sourceIPAddress)</description>
+    <mitre><id>T1110</id></mitre>
+  </rule>
+  
+  <rule id="100210" level="3">
+    <decoded_as>json</decoded_as>
+    <field name="integration">^auto-remediation$</field>
+    <action>remediated</action>
+    <description>Auto-remediation: $(reason) on $(resource)</description>
+  </rule>
+
+  <rule id="100211" level="8">
+    <decoded_as>json</decoded_as>
+    <field name="integration">^auto-remediation$</field>
+    <field name="finding_type">\.+</field>
+    <description>GuardDuty: $(finding_type)</description>
+  </rule>
+
+  <rule id="100212" level="13">
+    <if_sid>100211</if_sid>
+    <field name="worst_verdict">^MALICIOUS$</field>
+    <description>GuardDuty: $(finding_type) from an IP that IOC-Inquest rates MALICIOUS</description>
+  </rule>  
+
+</group>
