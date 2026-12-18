@@ -3,6 +3,7 @@
 # Create it by hand: aws iam create-access-key --user-name wazuh-reader
 
 resource "aws_iam_user" "wazuh" {
+  #checkov:skip=CKV_AWS_273:On-prem Wazuh manager cannot use SSO; IAM Roles Anywhere is a stretch goal
   name = "wazuh-reader"
 }
 

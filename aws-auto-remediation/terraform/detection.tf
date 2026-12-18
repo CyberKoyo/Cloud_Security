@@ -1,6 +1,7 @@
 # --- GuardDuty ---
 
 resource "aws_guardduty_detector" "main" {
+  #checkov:skip=CKV2_AWS_3:Single account, no AWS Organizations admin account to delegate to
   enable                       = true
   finding_publishing_frequency = "FIFTEEN_MINUTES"
 }

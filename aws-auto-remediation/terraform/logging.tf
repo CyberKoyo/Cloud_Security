@@ -8,6 +8,11 @@ locals {
 }
 
 resource "aws_s3_bucket" "logs" {
+  #checkov:skip=CKV_AWS_18:Accepted finding S3.9: would need another bucket to log access to the log bucket
+  #checkov:skip=CKV_AWS_145:Accepted finding CloudTrail.2: SSE-S3, no $1/month CMK in a lab
+  #checkov:skip=CKV_AWS_144:Lab logs expire after 30 days; a replica bucket adds cost for no gain
+  #checkov:skip=CKV_AWS_21:Log file validation detects tampering; versioning would keep expired logs
+  #checkov:skip=CKV2_AWS_62:Wazuh polls the bucket; nothing consumes object notifications
   bucket        = "${var.project}-logs-${local.account_id}"
   force_destroy = true # lab-only: lets terraform destroy delete a bucket that still has logs
 }
@@ -30,6 +35,10 @@ resource "aws_s3_bucket_lifecycle_configuration" "logs" {
 
     expiration {
       days = 30
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 1
     }
   }
 }
@@ -140,6 +149,8 @@ resource "aws_s3_bucket_policy" "logs" {
 }
 
 resource "aws_cloudtrail" "main" {
+  #checkov:skip=CKV_AWS_35:Accepted finding CloudTrail.2: SSE-S3, no $1/month CMK in a lab
+  #checkov:skip=CKV_AWS_252:Alerting runs through EventBridge; an SNS message per log file is noise
   name                          = local.trail_name
   s3_bucket_name                = aws_s3_bucket.logs.id
   is_multi_region_trail         = true
@@ -155,6 +166,8 @@ resource "aws_cloudtrail" "main" {
 }
 
 resource "aws_cloudwatch_log_group" "trail" {
+  #checkov:skip=CKV_AWS_158:Encrypted by CloudWatch Logs by default; no $1/month CMK in a lab
+  #checkov:skip=CKV_AWS_338:Lab keeps 14 days; the S3 copy keeps 30
   name              = "/aws/cloudtrail/${var.project}"
   retention_in_days = 14
 }

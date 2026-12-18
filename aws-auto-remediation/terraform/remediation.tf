@@ -1,6 +1,7 @@
 # --- SNS alerts ---
 
 resource "aws_sns_topic" "alerts" {
+  #checkov:skip=CKV_AWS_26:Alerts carry resource IDs, no secrets; a CMK would need a key policy for every publisher
   name = "${var.project}-alerts"
 }
 
@@ -14,6 +15,8 @@ resource "aws_sns_topic_subscription" "email" {
 # --- Logs (created here so retention applies and destroy removes it) ---
 
 resource "aws_cloudwatch_log_group" "lambda" {
+  #checkov:skip=CKV_AWS_158:Encrypted by CloudWatch Logs by default; no $1/month CMK in a lab
+  #checkov:skip=CKV_AWS_338:Lab keeps 14 days of function logs
   name              = "/aws/lambda/${var.project}"
   retention_in_days = 14
 }
@@ -108,6 +111,12 @@ data "archive_file" "lambda" {
 }
 
 resource "aws_lambda_function" "remediate" {
+  #checkov:skip=CKV_AWS_117:Calls AWS APIs and threat-intel sites; a VPC would need a ~$32/month NAT gateway
+  #checkov:skip=CKV_AWS_115:New accounts have 10 concurrent executions; reserving any can fail the apply
+  #checkov:skip=CKV_AWS_116:EventBridge retries async invokes; errors show in CloudWatch metrics
+  #checkov:skip=CKV_AWS_173:Environment holds no secrets; API keys live in an SSM SecureString
+  #checkov:skip=CKV_AWS_50:Single function, no downstream calls worth tracing
+  #checkov:skip=CKV_AWS_272:Deployed only by Terraform from this repo, no signing profile
   function_name    = var.project
   role             = aws_iam_role.lambda.arn
   runtime          = "python3.12"

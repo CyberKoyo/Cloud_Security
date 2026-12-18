@@ -19,3 +19,6 @@ docs/
 terraform.tfvars
 tfplan
 *.tfplan
+
+# IOC-Inquest API keys (they go to SSM, never to git)
+keys.json

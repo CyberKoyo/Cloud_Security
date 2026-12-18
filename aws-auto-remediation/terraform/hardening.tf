@@ -21,6 +21,7 @@ resource "aws_default_security_group" "default" {
 }
 
 resource "aws_iam_account_password_policy" "cis" {
+  #checkov:skip=CKV_AWS_9:No forced expiry, per NIST SP 800-63B; CIS dropped it too
   minimum_password_length        = 14
   require_lowercase_characters   = true
   require_uppercase_characters   = true

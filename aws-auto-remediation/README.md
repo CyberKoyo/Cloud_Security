@@ -1,5 +1,7 @@
 # AWS Auto-Remediation Lab
 
+[![CI](https://github.com/CyberKoyo/Cloud_Security/actions/workflows/ci.yml/badge.svg)](https://github.com/CyberKoyo/Cloud_Security/actions/workflows/ci.yml)
+
 Risky changes in an AWS account (a public S3 bucket, SSH open to the internet, CloudTrail switched off) are detected from CloudTrail through EventBridge and fixed by a Lambda in seconds, with an email alert for each one. Changes to the account-wide guardrails added in Phase 6 (S3 and VPC Block Public Access, EBS snapshot sharing) are alerted, not reverted. GuardDuty findings are alerted and, from Phase 7, enriched with IOC-Inquest threat-intel verdicts. Everything is Terraform, and the account is scored against the AWS FSBP and CIS benchmarks in Security Hub.
 
 ## Architecture
@@ -134,7 +136,8 @@ The CIS standard first came up `INCOMPLETE` (`NO_AVAILABLE_CONFIGURATION_RECORDE
 | `terraform/` | Logging, detection, remediation, hardening and Wazuh reader resources |
 | `scripts/simulate.sh` | Attack simulations: `s3`, `policy`, `sg`, `trail`, `iam`, `cleanup` |
 | `scripts/build_layer.sh` | Builds the IOC-Inquest Lambda layer |
-| `docs/TUTORIAL.md` | Step-by-step build guide |
+| [`docs/TUTORIAL.md`](docs/TUTORIAL.md) | Step-by-step build guide |
+| `../.github/workflows/ci.yml` | CI: pytest, `terraform fmt`/`validate` and Checkov, with no AWS credentials. Checkov findings not fixed are skipped inline with a reason |
 
 ## Cost and teardown
 
