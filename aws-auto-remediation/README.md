@@ -66,17 +66,18 @@ Also verified:
 
 Each public remote IP in a GuardDuty finding (up to 5) is looked up with IOC-Inquest, run from a Lambda layer with its API keys in an SSM SecureString. The alert carries the verdict, the reasons for it (`signals`), the lookup time (`lookup_s`) and any source that failed (`source_errors`).
 
-Tested by invoking the Lambda with a finding for `69.42.221.126` (AbuseIPDB: 100% confidence, 475 reports):
+Tested by invoking the Lambda with a finding for `3.130.168.2` (AbuseIPDB: 100% confidence, 11,577 reports), with the event stamped at the time of the call:
 
 ```json
-"69.42.221.126": {"level": "MALICIOUS", "score": 60,
-  "signals": ["this IP has 100% AbuseIPDB confidence across 475 reports",
-              "OTX pulses reference this indicator (50 recorded instances)"]}
+"3.130.168.2": {"level": "MALICIOUS", "score": 60,
+  "signals": ["this IP has 100% AbuseIPDB confidence across 11577 reports",
+              "OTX pulses reference this indicator (50 recorded instances)"],
+  "lookup_s": 8.75}
 ```
 
 ![GuardDuty alert enriched with an IOC-Inquest MALICIOUS verdict](docs/img/ioc-inquest-alert.png)
 
-A later run against `3.130.168.2`, with the event stamped at the time of the call, emailed the MALICIOUS verdict 17.6s after the event time; 8.75s of that was the IOC-Inquest lookup. The Lambda was invoked directly, so this leaves out EventBridge delivery, which took about 1.4s for a sample finding.
+The alert went out 17.6s after the event time; 8.75s of that was the IOC-Inquest lookup. The Lambda was invoked directly, so this leaves out EventBridge delivery, which took about 1.4s for a sample finding.
 
 | Run | Total | IOC-Inquest lookup |
 |---|---|---|
@@ -86,7 +87,7 @@ A later run against `3.130.168.2`, with the event stamped at the time of the cal
 | crt.sh not answering | | 20.4s |
 
 What the first live tests found:
-- **Every IP came back UNKNOWN.** The first run scored this IP UNKNOWN (20). IOC-Inquest returned UNKNOWN whenever VirusTotal had no record, and it only asks VirusTotal about file hashes, so no IP could ever get a verdict. Fixed in IOC-Inquest: an IP lookup is now judged on IP sources, and the looked-up IP at 75% or more AbuseIPDB confidence is MALICIOUS on its own. The same fix reads AbuseIPDB's `totalReports`; the report count had always been 0.
+- **Every IP came back UNKNOWN.** The first run scored an IP with 100% AbuseIPDB confidence UNKNOWN (20). IOC-Inquest returned UNKNOWN whenever VirusTotal had no record, and it only asks VirusTotal about file hashes, so no IP could ever get a verdict. Fixed in IOC-Inquest: an IP lookup is now judged on IP sources, and the looked-up IP at 75% or more AbuseIPDB confidence is MALICIOUS on its own. The same fix reads AbuseIPDB's `totalReports`; the report count had always been 0.
 - **6 seconds of every cold start was bytecode compilation.** The layer shipped `.py` files only, and `/opt` is read-only, so each cold start recompiled all 679 modules. `scripts/build_layer.sh` now ships `.pyc` for Python 3.12.
 - **Censys was failing silently.** `source_errors` showed `Censys API Error 401` on every lookup. The key was replaced.
 - **Timeout raised from 60s to 120s.** Lookups run one after another, so a finding with 5 IPs at about 20s each would have hit 60s, and a timeout loses the alert.
