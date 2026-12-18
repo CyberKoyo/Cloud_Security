@@ -44,6 +44,8 @@ Also verified:
 - **GuardDuty:** a Medium sample finding (`Recon:EC2/Portscan`, severity 5) alerted in 1.4s. A Low sample (`Recon:EC2/PortProbeUnprotectedPort`) was dropped by the severity >= 4 filter, as designed.
 - **Root sign-in:** the Lambda path works with a synthetic event. See known gaps for why there's no live test.
 
+![Alert email sent after a remediation](docs/img/alert-email.png)
+
 ### Security Hub score (Phases 3 and 6)
 
 | Standard | Baseline | After hardening |
@@ -51,6 +53,8 @@ Also verified:
 | AWS Foundational Security Best Practices | 91% (314 passed, 31 failed) | 97% (334 passed, 12 failed) |
 | CIS AWS Foundations Benchmark v3.0.0 | 58% (21 passed, 15 failed) | 78% (28 passed, 8 failed) |
 | Overall (each control counted once across both standards) | 89% (321 passed, 38 failed) | 95% (342 passed, 18 failed) |
+
+<p><img src="docs/img/security-hub-baseline.png" width="49%" alt="Security Hub scores at baseline"> <img src="docs/img/security-hub-hardened.png" width="49%" alt="Security Hub scores after hardening"></p>
 
 ### Hardening checks (Phase 6)
 
@@ -70,6 +74,10 @@ Tested by invoking the Lambda with a finding for `69.42.221.126` (AbuseIPDB: 100
               "OTX pulses reference this indicator (50 recorded instances)"]}
 ```
 
+![GuardDuty alert enriched with an IOC-Inquest MALICIOUS verdict](docs/img/ioc-inquest-alert.png)
+
+A later run against `3.130.168.2`, with the event stamped at the time of the call, emailed the MALICIOUS verdict 17.6s after the event time; 8.75s of that was the IOC-Inquest lookup. The Lambda was invoked directly, so this leaves out EventBridge delivery, which took about 1.4s for a sample finding.
+
 | Run | Total | IOC-Inquest lookup |
 |---|---|---|
 | Cold start, layer without `.pyc` | 12.5s | 6.2s |
@@ -86,6 +94,10 @@ What the first live tests found:
 ### Wazuh detection (Phase 8)
 
 Wazuh on Proxmox reads CloudTrail from the logs bucket and the Lambda's log group every 5 minutes. The custom rules in `wazuh/local_rules.xml` were tested with `scripts/simulate.sh trail|s3|sg|iam`, failed console sign-ins by a throwaway IAM user, and two GuardDuty test events sent to the Lambda. **Latency** is the Wazuh alert time minus the CloudTrail `eventTime`.
+
+![Wazuh dashboard with cloud alerts, pfSense denies and Sysmon detections](docs/img/hybrid-siem.png)
+
+![Wazuh timeline: CloudTrail StopLogging detected (100202), then the Lambda's fix (100210)](docs/img/wazuh-pipeline.png)
 
 | Rule | Detects | Fired | Latency |
 |---|---|---|---|
