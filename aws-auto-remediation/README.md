@@ -79,6 +79,30 @@ What the first live tests found:
 - **Censys was failing silently.** `source_errors` showed `Censys API Error 401` on every lookup. The key was replaced.
 - **Timeout raised from 60s to 120s.** Lookups run one after another, so a finding with 5 IPs at about 20s each would have hit 60s, and a timeout loses the alert.
 
+### Wazuh detection (Phase 8)
+
+Wazuh on Proxmox reads CloudTrail from the logs bucket and the Lambda's log group every 5 minutes. The custom rules in `wazuh/local_rules.xml` were tested with `scripts/simulate.sh trail|s3|sg|iam`, failed console sign-ins by a throwaway IAM user, and two GuardDuty test events sent to the Lambda. **Latency** is the Wazuh alert time minus the CloudTrail `eventTime`.
+
+| Rule | Detects | Fired | Latency |
+|---|---|---|---|
+| 100201 | Security group opened to the internet | yes | 190s |
+| 100205 | Failed console sign-in | 5 | 245–254s |
+| 100200 | S3 bucket exposed | yes | 253s |
+| 100206 | Console brute force (5 failures from one IP in 5 min) | yes | 258s |
+| 100202 | CloudTrail logging stopped | yes | 312s |
+| 100203 | New access key | yes | 456s |
+| 100210 | Auto-remediation confirmed (Lambda log) | 3 | about 10s after its CloudTrail alert |
+| 100211 | GuardDuty finding (Lambda log) | yes | — |
+| 100212 | GuardDuty finding from an IP rated MALICIOUS | yes | — |
+| 100204 | Root console sign-in | not tested | — |
+
+- **About 4 minutes to detect, against seconds to fix.** CloudTrail alerts took a median of 252s (range 190–456s). In the same run the Lambda fixed `StopLogging` in 8.0s, `DeleteBucketPublicAccessBlock` in 8.3s and `AuthorizeSecurityGroupIngress` in 3.2s. All alerts arrived at a 5-minute poll, so the poll interval plus CloudTrail's S3 delivery make up the latency. The SIEM is for visibility and correlation; the Lambda is the response.
+- **Detection and response on one timeline.** Each CloudTrail alert (100200–100202) is followed by the Lambda's 100210 confirmation, which shows both halves working together.
+- **100206 fired on the 6th failure, not the 5th.** Wazuh's `frequency="5"` fires on the next match after 5, and CloudTrail files aren't in time order, so the alert landed on the earliest of the 6 sign-in events.
+- **100212 replaces 100211.** 100212 is a child of 100211, so a MALICIOUS finding raises only 100212. Testing both took two events: one with a documentation-range IP (no verdict) and one with an IP rated MALICIOUS.
+- **Rule ID filters overlap.** The pfSense rules sit in the same 1002xx range (100221), so `rule.id: 1002*` was dominated by mDNS blocks. The dashboard filters on `rule.groups: cloud and rule.groups: custom` instead.
+- **Root sign-in is untested.** Root is managed by the organization and not used (see known gaps).
+
 ## Accepted findings
 
 | Control | Why accepted | What compensates |
