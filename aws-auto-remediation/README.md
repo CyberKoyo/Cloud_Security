@@ -94,7 +94,7 @@ What the first live tests found:
 
 ### Wazuh detection (Phase 8)
 
-Wazuh on Proxmox reads CloudTrail from the logs bucket and the Lambda's log group every 5 minutes. The custom rules in `wazuh/local_rules.xml` were tested with `scripts/simulate.sh trail|s3|sg|iam`, failed console sign-ins by a throwaway IAM user, and two GuardDuty test events sent to the Lambda. **Latency** is the Wazuh alert time minus the CloudTrail `eventTime`.
+Wazuh on Proxmox (lab build: [SIEM-Simulation](https://github.com/CyberKoyo/SIEM-Simulation)) reads CloudTrail from the logs bucket and the Lambda's log group every 5 minutes. The custom rules in `wazuh/local_rules.xml` were tested with `scripts/simulate.sh trail|s3|sg|iam`, failed console sign-ins by a throwaway IAM user, and two GuardDuty test events sent to the Lambda. **Latency** is the Wazuh alert time minus the CloudTrail `eventTime`.
 
 ![Wazuh dashboard with cloud alerts, pfSense denies and Sysmon detections](docs/img/hybrid-siem.png)
 
