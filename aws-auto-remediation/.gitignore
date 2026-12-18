@@ -6,8 +6,8 @@ dist/
 wheels/
 *.egg-info
 
-# Build documentation
-docs/
+# Unredacted screenshots (redacted copies go in docs/img/)
+docs/screenshots/
 
 # Virtual environments
 .venv

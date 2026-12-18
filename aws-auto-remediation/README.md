@@ -4,6 +4,8 @@
 
 Risky changes in an AWS account (a public S3 bucket, SSH open to the internet, CloudTrail switched off) are detected from CloudTrail through EventBridge and fixed by a Lambda in seconds, with an email alert for each one. Changes to the account-wide guardrails added in Phase 6 (S3 and VPC Block Public Access, EBS snapshot sharing) are alerted, not reverted. GuardDuty findings are alerted and, from Phase 7, enriched with IOC-Inquest threat-intel verdicts. Everything is Terraform, and the account is scored against the AWS FSBP and CIS benchmarks in Security Hub.
 
+![SSH opened to the internet and closed again by the Lambda in 5 seconds](docs/img/remediation-sg.gif)
+
 ## Architecture
 
 ```mermaid
